@@ -106,8 +106,8 @@ class IdentityDetailFragment : BaseFragment() {
             else AuthenticationStatus.setOnClickListener(null)
         }
 
-        RecoveryCodesRow.setOnClickListener {
-            showTotp(TotpDialog.RecoveryAuth)
+        TotpRow.setOnClickListener {
+            openTotpManager()
         }
         model.status().observe(viewLifecycleOwner) { st ->
             IdDetailsStatus.text = st
@@ -202,6 +202,11 @@ class IdentityDetailFragment : BaseFragment() {
                 }
             }
         }
+    }
+
+    private fun openTotpManager() {
+        // null when not known: everything is offered, and the controller has the final say
+        model.mfaEnrolled().thenAccept { enrolled -> onUi { showTotp(TotpDialog.Manage(enrolled)) } }
     }
 
     private fun forgetIdentity(model: Identity) {
@@ -318,6 +323,32 @@ class IdentityDetailFragment : BaseFragment() {
                 onDismiss = ::closeTotp,
             ) {
                 Text(stringResource(R.string.totp_recovery_auth_message))
+            }
+
+            is TotpDialog.Manage -> ManageTotpDialog(
+                enrolled = dialog.enrolled,
+                onSetup = ::startTotpEnrollment,
+                onRecoveryCodes = { showTotp(TotpDialog.RecoveryAuth) },
+                onRemove = { showTotp(TotpDialog.Remove) },
+                onDismiss = ::closeTotp,
+            )
+
+            is TotpDialog.Remove -> {
+                val removed = stringResource(R.string.totp_removed)
+                CodeDialog(
+                    title = stringResource(R.string.totp_manage_remove),
+                    actions = listOf(CodeAction(stringResource(R.string.totp_remove_action)) { code ->
+                        runTotp({ model.removeMFA(code) }) {
+                            closeTotp()
+                            toast(removed)
+                        }
+                    }),
+                    busy = busy,
+                    error = error,
+                    onDismiss = ::closeTotp,
+                ) {
+                    Text(stringResource(R.string.totp_remove_message))
+                }
             }
 
             is TotpDialog.RecoveryCodes -> RecoveryCodesDialog(dialog.codes, onDismiss = ::closeTotp)

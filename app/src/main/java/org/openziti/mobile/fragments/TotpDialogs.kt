@@ -62,6 +62,12 @@ sealed interface TotpDialog {
     /** set up a new authenticator, then verify it with a code */
     data class Enroll(val enrollment: MfaEnrollment) : TotpDialog
 
+    /** what can be done with TOTP; [enrolled] is what the controller reports, null when that is not known */
+    data class Manage(val enrolled: Boolean?) : TotpDialog
+
+    /** enter a code to remove the enrollment */
+    data object Remove : TotpDialog
+
     /** enter a code to view or replace the recovery codes */
     data object RecoveryAuth : TotpDialog
 
@@ -207,6 +213,51 @@ fun RecoveryCodesDialog(codes: List<String>, onDismiss: () -> Unit) {
                         }
                     }
                     TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The actions on an identity's TOTP. They follow [enrolled], what the controller reports: set up when there is no
+ * enrollment, recovery codes and removal when there is. With it unknown (null) all of them are offered, and the
+ * controller has the final say.
+ */
+@Composable
+fun ManageTotpDialog(
+    enrolled: Boolean?,
+    onSetup: () -> Unit,
+    onRecoveryCodes: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    stringResource(R.string.totp_row),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (enrolled != true) {
+                    TextButton(onClick = onSetup, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.totp_manage_setup))
+                    }
+                }
+                if (enrolled != false) {
+                    TextButton(onClick = onRecoveryCodes, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.recovery_codes))
+                    }
+                    TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.totp_manage_remove))
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(android.R.string.cancel))
                 }
             }
         }
