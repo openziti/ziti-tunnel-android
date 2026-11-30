@@ -17,6 +17,9 @@ class MfaTest {
         assertEquals("""{"Identifier":"id1"}""", EnableMFA("id1").toJson())
         assertEquals("""{"Identifier":"id1","Code":"123456"}""", SubmitMFA("id1", "123456").toJson())
         assertEquals("""{"Identifier":"id1","Code":"123456"}""", VerifyMFA("id1", "123456").toJson())
+        assertEquals("""{"Identifier":"id1","Code":"123456"}""", RemoveMFA("id1", "123456").toJson())
+        // an empty code is how an enrollment that was never verified is cancelled: it must not be dropped
+        assertEquals("""{"Identifier":"id1","Code":""}""", RemoveMFA("id1", "").toJson())
         assertEquals("""{"Identifier":"id1","Code":"123456"}""", GetMFACodes("id1", "123456").toJson())
         assertEquals("""{"Identifier":"id1","Code":"123456"}""", GenerateMFACodes("id1", "123456").toJson())
     }
@@ -26,6 +29,7 @@ class MfaTest {
         assertEquals(CMD.EnableMFA, EnableMFA("id1").cmd)
         assertEquals(CMD.SubmitMFA, SubmitMFA("id1", "1").cmd)
         assertEquals(CMD.VerifyMFA, VerifyMFA("id1", "1").cmd)
+        assertEquals(CMD.RemoveMFA, RemoveMFA("id1", "1").cmd)
         assertEquals(CMD.GetMFACodes, GetMFACodes("id1", "1").cmd)
         assertEquals(CMD.GenerateMFACodes, GenerateMFACodes("id1", "1").cmd)
     }
@@ -35,6 +39,7 @@ class MfaTest {
         assertTrue(EnableMFA("id1").sensitive)
         assertTrue(SubmitMFA("id1", "1").sensitive)
         assertTrue(VerifyMFA("id1", "1").sensitive)
+        assertTrue(RemoveMFA("id1", "1").sensitive)
         assertTrue(GetMFACodes("id1", "1").sensitive)
         assertTrue(GenerateMFACodes("id1", "1").sensitive)
         assertFalse(ListIdentities.sensitive)
@@ -149,5 +154,35 @@ class MfaTest {
     fun redactionLeavesOtherJsonUntouched() {
         val json = """{"identifier":"id1","type":"ContextEvent","status":"OK"}"""
         assertEquals(json, json.redactMfaSecrets())
+    }
+
+    // the shape the tunnel library gives ListIdentities: name and id are absent until the identity has authenticated,
+    // and a state the library has not seen yet is null
+    private val identityList = """{"Identities":[
+        {"Name":"one","Config":"cfg1","Network":"https://ctrl:1280","Id":"i1","AuthState":"authenticated","AuthNeeds":"none","MfaEnrolled":"enrolled"},
+        {"Config":"cfg2","Network":"https://ctrl:1280","AuthState":"partial","AuthNeeds":"totp_enroll","MfaEnrolled":"not_enrolled"},
+        {"Config":"cfg3","Network":"","AuthState":null,"AuthNeeds":null,"MfaEnrolled":null}
+    ]}"""
+
+    @Test
+    fun readsTotpEnrollmentFromTheIdentityList() {
+        val list = ResultJson.decodeFromString<IdentityList>(identityList)
+        assertEquals(true, list.mfaEnrolled("cfg1"))
+        assertEquals(false, list.mfaEnrolled("cfg2"))
+    }
+
+    @Test
+    fun totpEnrollmentIsUnknownWhenTheLibraryHasNotSeenIt() {
+        val list = ResultJson.decodeFromString<IdentityList>(identityList)
+        assertNull(list.mfaEnrolled("cfg3"))
+        assertNull(list.mfaEnrolled("not-loaded"))
+    }
+
+    @Test
+    fun anEnrollmentStateFromANewerLibraryReadsAsUnknown() {
+        val list = ResultJson.decodeFromString<IdentityList>(
+            """{"Identities":[{"Config":"cfg1","MfaEnrolled":"pending"}]}"""
+        )
+        assertNull(list.mfaEnrolled("cfg1"))
     }
 }

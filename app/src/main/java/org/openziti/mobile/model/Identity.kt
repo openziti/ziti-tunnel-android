@@ -142,15 +142,19 @@ class Identity(
     fun useJWTSigner(signer: String?): CompletableFuture<ExtAuthResult> =
         tunnel.useJWTSigner(id, signer)
 
-    // enrollment stays open on the controller until verified, keep it so the dialog can be reopened
-    @Volatile private var pendingEnrollment: MfaEnrollment? = null
+    /** Starts an enrollment; until it is verified, asking again returns the same one, so a dismissed setup can resume. */
+    fun enrollMFA(): CompletableFuture<MfaEnrollment> = tunnel.enableMFA(id)
 
-    fun enrollMFA(): CompletableFuture<MfaEnrollment> =
-        pendingEnrollment?.let { CompletableFuture.completedFuture(it) }
-            ?: tunnel.enableMFA(id).thenApply { it.also { e -> pendingEnrollment = e } }
+    fun verifyMFA(code: String): CompletableFuture<Unit> = tunnel.verifyMFA(id, code)
 
-    fun verifyMFA(code: String): CompletableFuture<Unit> =
-        tunnel.verifyMFA(id, code).thenApply { pendingEnrollment = null }
+    /** Whether the identity has a TOTP enrollment, as the tunnel library tracks it; null while that is not known. */
+    fun mfaEnrolled(): CompletableFuture<Boolean?> = tunnel.mfaEnrolled(id)
+        .exceptionally {
+            Log.w(it, "identity[$id] could not tell whether TOTP is enrolled")
+            null
+        }
+
+    fun removeMFA(code: String): CompletableFuture<Unit> = tunnel.removeMFA(id, code)
 
     fun submitMFA(code: String): CompletableFuture<Unit> = tunnel.submitMFA(id, code)
 
