@@ -68,7 +68,9 @@ when (sanitizer) {
 
 android {
     namespace = "org.openziti.tunnel"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = ndk
 
     defaultConfig {
