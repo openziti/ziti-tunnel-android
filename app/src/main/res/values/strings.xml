@@ -91,7 +91,7 @@
     <string name="totp_row_action">Manage</string>
     <string name="totp_manage_setup">Set up TOTP</string>
     <string name="totp_manage_remove">Remove TOTP</string>
-    <string name="totp_remove_message">Enter a current code to remove TOTP from this identity. If your network requires TOTP, you will be asked to set it up again.</string>
+    <string name="totp_remove_message">Enter a current code to remove TOTP. If your network requires it, you will be asked to set it up again at the next sign-in.</string>
     <string name="totp_remove_action">Remove</string>
     <string name="totp_removed">TOTP removed</string>
     <string name="totp_setup_title">Set up TOTP</string>
