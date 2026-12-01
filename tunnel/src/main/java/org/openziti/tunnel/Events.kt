@@ -60,6 +60,7 @@ object MfaOperation {
     const val AUTH_CHALLENGE = "auth_challenge"
     const val AUTH_STATUS = "mfa_auth_status"
     const val ENROLLMENT_VERIFICATION = "enrollment_verification"
+    const val ENROLLMENT_REMOVE = "enrollment_remove"
 }
 
 /** The identity is waiting on the user: see [MfaOperation.ENROLLMENT_REQUIRED] and [MfaOperation.AUTH_CHALLENGE]. */

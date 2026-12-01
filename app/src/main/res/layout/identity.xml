@@ -176,7 +176,7 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/RecoveryCodesRow"
+            android:id="@+id/TotpRow"
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:gravity="center"
@@ -190,7 +190,7 @@
                 android:layout_height="22dp"
                 android:lineHeight="22dp"
                 android:paddingLeft="18dp"
-                android:text="@string/recovery_codes"
+                android:text="@string/totp_row"
                 android:textColor="@color/title"
                 android:textSize="18sp" />
             <TextView
@@ -200,7 +200,7 @@
                 android:paddingRight="18dp"
                 android:layout_gravity="center"
                 android:layout_marginStart="20dp"
-                android:text="@string/recovery_codes_action"
+                android:text="@string/totp_row_action"
                 android:background="@android:color/transparent"
                 android:layout_width="match_parent"
                 android:layout_height="22dp" />

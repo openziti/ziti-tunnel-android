@@ -38,6 +38,7 @@ import org.openziti.tunnel.MfaRecoveryCodes
 import org.openziti.tunnel.OnOffCommand
 import org.openziti.tunnel.RefreshIdentity
 import org.openziti.tunnel.RemoveIdentity
+import org.openziti.tunnel.RemoveMFA
 import org.openziti.tunnel.ResultJson
 import org.openziti.tunnel.SetUpstreamDNS
 import org.openziti.tunnel.SubmitMFA
@@ -234,6 +235,11 @@ class TunnelModel(
         tunnel.processCmd(EnableMFA(id)).thenApply {
             ResultJson.decodeFromJsonElement<MfaEnrollment>(it!!)
         }
+
+    internal fun mfaEnrolled(id: String): CompletableFuture<Boolean?> = tunnel.isMfaEnrolled(id)
+
+    internal fun removeMFA(id: String, code: String): CompletableFuture<Unit> =
+        tunnel.processCmd(RemoveMFA(id, code)).thenApply {}
 
     internal fun verifyMFA(id: String, code: String): CompletableFuture<Unit> =
         tunnel.processCmd(VerifyMFA(id, code)).thenApply {}

@@ -62,14 +62,20 @@ sealed interface TotpDialog {
     /** set up a new authenticator, then verify it with a code */
     data class Enroll(val enrollment: MfaEnrollment) : TotpDialog
 
+    /** what can be done with TOTP; [enrolled] is what the controller reports, null when that is not known */
+    data class Manage(val enrolled: Boolean?) : TotpDialog
+
+    /** enter a code to remove the enrollment */
+    data object Remove : TotpDialog
+
     /** enter a code to view or replace the recovery codes */
     data object RecoveryAuth : TotpDialog
 
     data class RecoveryCodes(val codes: List<String>) : TotpDialog
 }
 
-/** A button that acts on the code typed into a [CodeDialog]. */
-data class CodeAction(val label: String, val onClick: (code: String) -> Unit)
+/** A button that acts on the code typed into a [CodeDialog], or with no code at all when [needsCode] is false. */
+data class CodeAction(val label: String, val needsCode: Boolean = true, val onClick: (code: String) -> Unit)
 
 /**
  * A dialog with a code field and one button per [CodeAction]. The first action also runs from the keyboard.
@@ -86,7 +92,7 @@ fun CodeDialog(
 ) {
     var code by remember { mutableStateOf("") }
     fun run(action: CodeAction?) {
-        if (!busy && code.isNotBlank()) action?.onClick?.invoke(code.trim())
+        if (!busy && (code.isNotBlank() || action?.needsCode == false)) action?.onClick?.invoke(code.trim())
     }
 
     Dialog(
@@ -121,7 +127,7 @@ fun CodeDialog(
                         Text(stringResource(android.R.string.cancel))
                     }
                     actions.forEach { action ->
-                        TextButton(onClick = { run(action) }, enabled = !busy && code.isNotBlank()) {
+                        TextButton(onClick = { run(action) }, enabled = !busy && (code.isNotBlank() || !action.needsCode)) {
                             Text(action.label)
                         }
                     }
@@ -207,6 +213,51 @@ fun RecoveryCodesDialog(codes: List<String>, onDismiss: () -> Unit) {
                         }
                     }
                     TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The actions on an identity's TOTP. They follow [enrolled], what the controller reports: set up when there is no
+ * enrollment, recovery codes and removal when there is. With it unknown (null) all of them are offered, and the
+ * controller has the final say.
+ */
+@Composable
+fun ManageTotpDialog(
+    enrolled: Boolean?,
+    onSetup: () -> Unit,
+    onRecoveryCodes: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    stringResource(R.string.totp_row),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (enrolled != true) {
+                    TextButton(onClick = onSetup, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.totp_manage_setup))
+                    }
+                }
+                if (enrolled != false) {
+                    TextButton(onClick = onRecoveryCodes, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.recovery_codes))
+                    }
+                    TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.totp_manage_remove))
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(android.R.string.cancel))
                 }
             }
         }

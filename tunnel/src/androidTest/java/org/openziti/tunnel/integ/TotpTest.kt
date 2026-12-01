@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -37,6 +38,7 @@ import org.openziti.tunnel.MfaEnrollment
 import org.openziti.tunnel.MfaOperation
 import org.openziti.tunnel.MfaRecoveryCodes
 import org.openziti.tunnel.OnOffCommand
+import org.openziti.tunnel.RemoveMFA
 import org.openziti.tunnel.ResultJson
 import org.openziti.tunnel.ServiceEvent
 import org.openziti.tunnel.SubmitMFA
@@ -76,9 +78,9 @@ class TotpTest {
 
         // log in again: the identity is enrolled now, so the controller asks for a code
         var mark = s.mark()
-        s.run(OnOffCommand(s.id, false))
-        s.run(OnOffCommand(s.id, true))
+        s.login()
         s.awaitMfa(MfaOperation.AUTH_CHALLENGE, after = mark)
+        s.awaitEnrolled(true)
 
         // a wrong code is refused, and the prompt stays open for another try
         val valid = Totp.code(secret)
@@ -90,13 +92,89 @@ class TotpTest {
         } as MFAStatusEvent
         assertNotNull(refused.status)
 
-        mark = s.mark()
-        s.run(SubmitMFA(s.id, valid))
-        // the SDK also raises a ContextEvent while authentication is only partial: the accepted code is the proof
-        s.await("an accepted code", after = mark) {
-            it is MFAStatusEvent && it.operation == MfaOperation.AUTH_STATUS && it.success
+        s.submit(valid)
+    }
+
+    @Test
+    fun enrollsTotpWhenNotRequired() = session { s ->
+        // the default auth policy asks for no TOTP: the identity authenticates on its own
+        s.awaitAuthenticated()
+        s.awaitService()
+        s.awaitEnrolled(false)
+
+        val secret = s.enableTotp().secret!!
+        s.awaitEnrolled(true)
+
+        // it is enrolled now, so the next login asks for a code
+        val mark = s.mark()
+        s.login()
+        s.awaitMfa(MfaOperation.AUTH_CHALLENGE, after = mark)
+        s.submit(Totp.code(secret))
+    }
+
+    @Test
+    fun removesTotp() = session { s ->
+        s.awaitAuthenticated()
+        val secret = s.enableTotp().secret!!
+        s.awaitEnrolled(true)
+
+        var mark = s.mark()
+        s.run(RemoveMFA(s.id, Totp.code(secret)))
+        s.await("the enrollment to be removed", after = mark) {
+            it is MFAStatusEvent && it.operation == MfaOperation.ENROLLMENT_REMOVE && it.success
         }
+        s.awaitEnrolled(false)
+
+        // nothing enrolled, nothing to ask for: the next login goes straight through
+        mark = s.mark()
+        s.login()
         s.awaitAuthenticated(after = mark)
+        Thread.sleep(2_000) // an enrolled identity's prompt follows its ContextEvent within milliseconds
+        assertFalse("asked for a code after the enrollment was removed: ${s.since(mark)}", s.since(mark).any { it is MFAEvent })
+    }
+
+    @Test
+    fun asksToEnrollAgainAfterRemovalWhenRequired() = session { s ->
+        val secret = s.enrollTotp().secret!!
+        s.awaitAuthenticated(after = s.verifyMark)
+
+        s.run(RemoveMFA(s.id, Totp.code(secret)))
+
+        // the auth policy still wants TOTP, so the identity is back to having to enroll
+        val mark = s.mark()
+        s.login()
+        s.awaitMfa(MfaOperation.ENROLLMENT_REQUIRED, after = mark)
+        s.awaitEnrolled(false)
+    }
+
+    @Test
+    fun cancelsUnfinishedEnrollment() = session { s ->
+        s.awaitAuthenticated()
+        val first = s.run(EnableMFA(s.id)).decode<MfaEnrollment>()
+
+        // never verified: there is no code to give, so an empty one cancels it
+        s.run(RemoveMFA(s.id, ""))
+
+        val second = s.run(EnableMFA(s.id)).decode<MfaEnrollment>()
+        assertNotEquals(first.secret, second.secret)
+    }
+
+    @Test
+    fun resumesUnfinishedEnrollment() = session { s ->
+        s.awaitAuthenticated()
+        val first = s.run(EnableMFA(s.id)).decode<MfaEnrollment>()
+
+        // enrolling again before verifying hands out the same enrollment: a dismissed setup can just be started again
+        val second = s.run(EnableMFA(s.id)).decode<MfaEnrollment>()
+        assertFalse(second.isVerified)
+        assertEquals(first.provisioningUrl, second.provisioningUrl)
+        assertEquals(first.recoveryCodes, second.recoveryCodes)
+
+        val mark = s.mark()
+        s.run(VerifyMFA(s.id, Totp.code(second.secret!!)))
+        s.await("the enrollment to be verified", after = mark) {
+            it is MFAStatusEvent && it.operation == MfaOperation.ENROLLMENT_VERIFICATION && it.success
+        }
     }
 
     @Test
@@ -189,9 +267,14 @@ private class TotpSession(jwt: String, private val service: String) : AutoClosea
     fun awaitService(after: Int = 0) =
         await("service '$service'", after) { it is ServiceEvent && it.addedServices.any { s -> s.name == service } }
 
-    /** Waits for the enrollment prompt, enrolls TOTP and verifies it with a code made from the secret. */
+    /** Waits for the enrollment prompt of an auth policy that requires TOTP, then enrolls. */
     fun enrollTotp(): MfaEnrollment {
         awaitMfa(MfaOperation.ENROLLMENT_REQUIRED)
+        return enableTotp()
+    }
+
+    /** Enrolls TOTP and verifies it with a code made from the secret. */
+    fun enableTotp(): MfaEnrollment {
         val enrollment = run(EnableMFA(id)).decode<MfaEnrollment>()
         val secret = requireNotNull(enrollment.secret) { "no secret in the provisioning URL" }
 
@@ -202,6 +285,37 @@ private class TotpSession(jwt: String, private val service: String) : AutoClosea
         }
         return enrollment
     }
+
+    /** Waits until the controller reports TOTP as [expected]: the SDK learns of a change, it is not instant. */
+    fun awaitEnrolled(expected: Boolean, timeout: Duration = 15.seconds) {
+        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
+        while (true) {
+            val reported = tunnel.isMfaEnrolled(id).get(10, TimeUnit.SECONDS)
+            if (reported == expected) return
+            if (System.nanoTime() > deadline) fail("expected the controller to report TOTP enrolled=$expected within $timeout, last answer: $reported")
+            Thread.sleep(250)
+        }
+    }
+
+    /** Logs the identity out and in again. */
+    fun login() {
+        run(OnOffCommand(id, false))
+        run(OnOffCommand(id, true))
+    }
+
+    /** Submits [code] at the login prompt and waits for it to be accepted. */
+    fun submit(code: String) {
+        val mark = mark()
+        run(SubmitMFA(id, code))
+        // the SDK also raises a ContextEvent while authentication is only partial: the accepted code is the proof
+        await("an accepted code", after = mark) {
+            it is MFAStatusEvent && it.operation == MfaOperation.AUTH_STATUS && it.success
+        }
+        awaitAuthenticated(after = mark)
+    }
+
+    /** The events raised since [mark]. */
+    fun since(mark: Int): List<Event> = seen.drop(mark)
 
     override fun close() = scope.cancel()
 }

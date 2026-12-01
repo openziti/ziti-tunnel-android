@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
 import org.openziti.log.NativeLog
 import timber.log.Timber as Log
 import java.util.concurrent.CompletableFuture
@@ -71,6 +72,12 @@ class Tunnel(app: Application, ): Runnable {
             Log.d("result[${cmd.id}] = ${cmd.cmd.name}:${if (cmd.sensitive) "<redacted>" else it}")
             if (!it.success) throw Exception(it.error)
             it.data
+        }
+
+    /** Whether [identifier] has a TOTP enrollment, as the tunnel library tracks it; null while that is not known. */
+    fun isMfaEnrolled(identifier: String): CompletableFuture<Boolean?> =
+        processCmd(ListIdentities).thenApply { data ->
+            data?.let { ResultJson.decodeFromJsonElement<IdentityList>(it).mfaEnrolled(identifier) }
         }
 
     fun start() {

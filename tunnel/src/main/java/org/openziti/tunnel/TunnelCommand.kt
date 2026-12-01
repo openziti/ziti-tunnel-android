@@ -107,6 +107,11 @@ enum class CMD {
     @SerialName("Code") val code: String,
 ): TunnelCommand(CMD.VerifyMFA, sensitive = true)
 
+@Serializable data class RemoveMFA(
+    @SerialName("Identifier") val identifier: String,
+    @SerialName("Code") val code: String,
+): TunnelCommand(CMD.RemoveMFA, sensitive = true)
+
 @Serializable data class SubmitMFA(
     @SerialName("Identifier") val identifier: String,
     @SerialName("Code") val code: String,
@@ -135,6 +140,31 @@ enum class CMD {
             .firstOrNull { it.startsWith("secret=") }
             ?.substringAfter('=')
             ?.let { URLDecoder.decode(it, "UTF-8") }
+}
+
+/**
+ * One identity of the [ListIdentities] result, with the fields the app reads. [mfaEnrolled] is what the library
+ * tracks of the identity's TOTP: "enrolled", "not_enrolled", or null when nothing is known yet.
+ */
+@Serializable data class IdentityInfo(
+    @SerialName("Config") val config: String,
+    @SerialName("MfaEnrolled") val mfaEnrolled: String? = null,
+)
+
+/**
+ * Data of a [ListIdentities] response. Needs a tunnel SDK newer than 1.22.1: that one has no identity state in the
+ * listing, and crashes when it lists an identity that has not authenticated yet.
+ */
+@Serializable data class IdentityList(
+    @SerialName("Identities") val identities: List<IdentityInfo> = emptyList(),
+) {
+    /** Whether the identity loaded as [config] has a TOTP enrollment; null while that is not known. */
+    fun mfaEnrolled(config: String): Boolean? =
+        when (identities.firstOrNull { it.config == config }?.mfaEnrolled) {
+            "enrolled" -> true
+            "not_enrolled" -> false
+            else -> null
+        }
 }
 
 /** Result of [GetMFACodes] and [GenerateMFACodes]. */

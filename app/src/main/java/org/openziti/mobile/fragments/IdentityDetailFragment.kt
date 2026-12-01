@@ -106,8 +106,8 @@ class IdentityDetailFragment : BaseFragment() {
             else AuthenticationStatus.setOnClickListener(null)
         }
 
-        RecoveryCodesRow.setOnClickListener {
-            showTotp(TotpDialog.RecoveryAuth)
+        TotpRow.setOnClickListener {
+            openTotpManager()
         }
         model.status().observe(viewLifecycleOwner) { st ->
             IdDetailsStatus.text = st
@@ -204,6 +204,11 @@ class IdentityDetailFragment : BaseFragment() {
         }
     }
 
+    private fun openTotpManager() {
+        // null when not known: everything is offered, and the controller has the final say
+        model.mfaEnrolled().thenAccept { enrolled -> onUi { showTotp(TotpDialog.Manage(enrolled)) } }
+    }
+
     private fun forgetIdentity(model: Identity) {
         val builder = AlertDialog.Builder(requireContext())
         builder.setTitle("Confirm")
@@ -283,20 +288,32 @@ class IdentityDetailFragment : BaseFragment() {
                 )
             }
 
-            is TotpDialog.Enroll -> CodeDialog(
-                title = stringResource(R.string.totp_setup_title),
-                actions = listOf(CodeAction(stringResource(R.string.totp_verify)) { code ->
-                    runTotp({ model.verifyMFA(code) }) {
-                        // the recovery codes are only handed out with the enrollment
-                        val codes = dialog.enrollment.recoveryCodes.orEmpty()
-                        if (codes.isEmpty()) closeTotp() else showTotp(TotpDialog.RecoveryCodes(codes))
-                    }
-                }),
-                busy = busy,
-                error = error,
-                onDismiss = ::closeTotp,
-            ) {
-                EnrollmentContent(dialog.enrollment)
+            is TotpDialog.Enroll -> {
+                val discarded = stringResource(R.string.totp_setup_discarded)
+                CodeDialog(
+                    title = stringResource(R.string.totp_setup_title),
+                    actions = listOf(
+                        CodeAction(stringResource(R.string.totp_verify)) { code ->
+                            runTotp({ model.verifyMFA(code) }) {
+                                // the recovery codes are only handed out with the enrollment
+                                val codes = dialog.enrollment.recoveryCodes.orEmpty()
+                                if (codes.isEmpty()) closeTotp() else showTotp(TotpDialog.RecoveryCodes(codes))
+                            }
+                        },
+                        // Cancel keeps the enrollment, so that setup can resume; this drops it, and the next one is new
+                        CodeAction(stringResource(R.string.totp_discard_setup), needsCode = false) {
+                            runTotp({ model.removeMFA("") }) {
+                                closeTotp()
+                                toast(discarded)
+                            }
+                        },
+                    ),
+                    busy = busy,
+                    error = error,
+                    onDismiss = ::closeTotp,
+                ) {
+                    EnrollmentContent(dialog.enrollment)
+                }
             }
 
             is TotpDialog.RecoveryAuth -> CodeDialog(
@@ -318,6 +335,32 @@ class IdentityDetailFragment : BaseFragment() {
                 onDismiss = ::closeTotp,
             ) {
                 Text(stringResource(R.string.totp_recovery_auth_message))
+            }
+
+            is TotpDialog.Manage -> ManageTotpDialog(
+                enrolled = dialog.enrolled,
+                onSetup = ::startTotpEnrollment,
+                onRecoveryCodes = { showTotp(TotpDialog.RecoveryAuth) },
+                onRemove = { showTotp(TotpDialog.Remove) },
+                onDismiss = ::closeTotp,
+            )
+
+            is TotpDialog.Remove -> {
+                val removed = stringResource(R.string.totp_removed)
+                CodeDialog(
+                    title = stringResource(R.string.totp_manage_remove),
+                    actions = listOf(CodeAction(stringResource(R.string.totp_remove_action)) { code ->
+                        runTotp({ model.removeMFA(code) }) {
+                            closeTotp()
+                            toast(removed)
+                        }
+                    }),
+                    busy = busy,
+                    error = error,
+                    onDismiss = ::closeTotp,
+                ) {
+                    Text(stringResource(R.string.totp_remove_message))
+                }
             }
 
             is TotpDialog.RecoveryCodes -> RecoveryCodesDialog(dialog.codes, onDismiss = ::closeTotp)
