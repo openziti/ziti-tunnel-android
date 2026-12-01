@@ -74,8 +74,8 @@ sealed interface TotpDialog {
     data class RecoveryCodes(val codes: List<String>) : TotpDialog
 }
 
-/** A button that acts on the code typed into a [CodeDialog]. */
-data class CodeAction(val label: String, val onClick: (code: String) -> Unit)
+/** A button that acts on the code typed into a [CodeDialog], or with no code at all when [needsCode] is false. */
+data class CodeAction(val label: String, val needsCode: Boolean = true, val onClick: (code: String) -> Unit)
 
 /**
  * A dialog with a code field and one button per [CodeAction]. The first action also runs from the keyboard.
@@ -92,7 +92,7 @@ fun CodeDialog(
 ) {
     var code by remember { mutableStateOf("") }
     fun run(action: CodeAction?) {
-        if (!busy && code.isNotBlank()) action?.onClick?.invoke(code.trim())
+        if (!busy && (code.isNotBlank() || action?.needsCode == false)) action?.onClick?.invoke(code.trim())
     }
 
     Dialog(
@@ -127,7 +127,7 @@ fun CodeDialog(
                         Text(stringResource(android.R.string.cancel))
                     }
                     actions.forEach { action ->
-                        TextButton(onClick = { run(action) }, enabled = !busy && code.isNotBlank()) {
+                        TextButton(onClick = { run(action) }, enabled = !busy && (code.isNotBlank() || !action.needsCode)) {
                             Text(action.label)
                         }
                     }

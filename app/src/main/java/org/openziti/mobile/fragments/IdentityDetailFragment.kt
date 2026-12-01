@@ -288,20 +288,32 @@ class IdentityDetailFragment : BaseFragment() {
                 )
             }
 
-            is TotpDialog.Enroll -> CodeDialog(
-                title = stringResource(R.string.totp_setup_title),
-                actions = listOf(CodeAction(stringResource(R.string.totp_verify)) { code ->
-                    runTotp({ model.verifyMFA(code) }) {
-                        // the recovery codes are only handed out with the enrollment
-                        val codes = dialog.enrollment.recoveryCodes.orEmpty()
-                        if (codes.isEmpty()) closeTotp() else showTotp(TotpDialog.RecoveryCodes(codes))
-                    }
-                }),
-                busy = busy,
-                error = error,
-                onDismiss = ::closeTotp,
-            ) {
-                EnrollmentContent(dialog.enrollment)
+            is TotpDialog.Enroll -> {
+                val discarded = stringResource(R.string.totp_setup_discarded)
+                CodeDialog(
+                    title = stringResource(R.string.totp_setup_title),
+                    actions = listOf(
+                        CodeAction(stringResource(R.string.totp_verify)) { code ->
+                            runTotp({ model.verifyMFA(code) }) {
+                                // the recovery codes are only handed out with the enrollment
+                                val codes = dialog.enrollment.recoveryCodes.orEmpty()
+                                if (codes.isEmpty()) closeTotp() else showTotp(TotpDialog.RecoveryCodes(codes))
+                            }
+                        },
+                        // Cancel keeps the enrollment, so that setup can resume; this drops it, and the next one is new
+                        CodeAction(stringResource(R.string.totp_discard_setup), needsCode = false) {
+                            runTotp({ model.removeMFA("") }) {
+                                closeTotp()
+                                toast(discarded)
+                            }
+                        },
+                    ),
+                    busy = busy,
+                    error = error,
+                    onDismiss = ::closeTotp,
+                ) {
+                    EnrollmentContent(dialog.enrollment)
+                }
             }
 
             is TotpDialog.RecoveryAuth -> CodeDialog(

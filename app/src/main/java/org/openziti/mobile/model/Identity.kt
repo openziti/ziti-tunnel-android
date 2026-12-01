@@ -154,6 +154,7 @@ class Identity(
             null
         }
 
+    /** Removes the enrollment with a current [code]; an empty one cancels an enrollment that was never verified. */
     fun removeMFA(code: String): CompletableFuture<Unit> = tunnel.removeMFA(id, code)
 
     fun submitMFA(code: String): CompletableFuture<Unit> = tunnel.submitMFA(id, code)

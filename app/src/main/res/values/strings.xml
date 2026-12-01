@@ -94,6 +94,8 @@
     <string name="totp_remove_message">Enter a current code to remove TOTP. If your network requires it, you will be asked to set it up again at the next sign-in.</string>
     <string name="totp_remove_action">Remove</string>
     <string name="totp_removed">TOTP removed</string>
+    <string name="totp_discard_setup">Discard</string>
+    <string name="totp_setup_discarded">Setup discarded</string>
     <string name="totp_setup_title">Set up TOTP</string>
     <string name="totp_setup_message">Scan this QR code with an authenticator app, or open it on this device. Then enter the code the app shows.</string>
     <string name="totp_open_authenticator">Open in authenticator app</string>
