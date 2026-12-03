@@ -1,8 +1,8 @@
 {
   "name": "ziti-native-deps",
   "version-semver": "1.0.0",
-  "description": "only used to build dependencies using vcpkg baseline: 2026.11.30 (f116e96)",
-  "builtin-baseline": "f116e96adc14724101579838bd227b6ebb766d4a",
+  "description": "only used to build dependencies using vcpkg baseline: 2026.12.03 (1353b11)",
+  "builtin-baseline": "1353b119a56cddfb19785e92c349caab65bfa466",
   "dependencies": [
     "libuv",
     "openssl",
