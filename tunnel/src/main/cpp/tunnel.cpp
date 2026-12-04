@@ -6,6 +6,7 @@
 #include <string>
 #include <android/log.h>
 
+#include <tlsuv/http.h>
 #include <tlsuv/keychain.h>
 #include <tlsuv/tlsuv.h>
 #include <tlsuv/tls_engine.h>
@@ -114,6 +115,43 @@ static void JNICALL set_dns(JNIEnv *env, jobject, jstring dns, jstring range) {
     env->ReleaseStringUTFChars(range, rangestr);
 }
 
+/**
+ * enroll-to-cert key provider: the private key is created in Android Keystore and never leaves it.
+ * The alias follows the layout used by the SDK for keychain enrollment, `ziti://<identifier>@<host>:<port>`,
+ * where <identifier> is the id the app used to add the identity, so the id stays the same after enrollment.
+ * Returns a `keychain:` reference that the SDK loads through the registered keychain.
+ */
+static int enroll_key_cb(ziti_context ztx, char **key_ref, void *) {
+    auto kc = tlsuv_keychain();
+    auto inst = (const struct ziti_instance_s *) ziti_app_ctx(ztx);
+    const char *ctrl = ziti_get_controller(ztx);
+    if (kc == nullptr || inst == nullptr || inst->identifier == nullptr || ctrl == nullptr) {
+        ZITI_LOG(ERROR, "no keychain or identity info to generate enrollment key");
+        return ZITI_KEY_GENERATION_FAILED;
+    }
+
+    struct tlsuv_url_s url;
+    if (tlsuv_parse_url(&url, ctrl) != 0 || url.hostname == nullptr) {
+        ZITI_LOG(ERROR, "failed to parse controller URL[%s]", ctrl);
+        return ZITI_KEY_GENERATION_FAILED;
+    }
+
+    int port = url.port != 0 ? url.port : 443;
+    std::string alias = std::string("ziti://") + inst->identifier + "@" +
+                        std::string(url.hostname, url.hostname_len) + ":" + std::to_string(port);
+
+    keychain_key_t key = nullptr;
+    int rc = kc->gen_key(&key, keychain_key_ec, alias.c_str());
+    if (rc != 0) {
+        ZITI_LOG(ERROR, "failed to generate keychain key[%s]", alias.c_str());
+        return ZITI_KEY_GENERATION_FAILED;
+    }
+    kc->free_key(key);
+
+    *key_ref = strdup(("keychain:" + alias).c_str());
+    return ZITI_OK;
+}
+
 void init_tunnel(JNIEnv *env, jobject self, jstring app, jstring ver) {
     auto app_name = env->GetStringUTFChars(app, nullptr);
     auto app_ver = env->GetStringUTFChars(ver, nullptr);
@@ -144,6 +182,7 @@ void init_tunnel(JNIEnv *env, jobject self, jstring app, jstring ver) {
 
     tun_ctx = ziti_tunneler_init(&tunneler_opts, loop);
     CTRL = ziti_tunnel_init_cmd(loop, tun_ctx, on_event);
+    ziti_tunnel_set_enroll_key_cb(enroll_key_cb, nullptr);
 }
 
 static void JNICALL setup_ipc(JNIEnv *, jobject, jint cmd_fd, jint event_fd) {

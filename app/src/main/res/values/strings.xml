@@ -83,6 +83,14 @@
     <string name="offline">Offline</string>
     <string name="ext_login">Ext Login</string>
     <string name="disabled">disabled</string>
+    <string name="select_external_login">Select External Login</string>
+    <string name="enroll_mode_title">Create identity with</string>
+    <string name="enroll_mode_cert">Certificate stored on this device</string>
+    <string name="enroll_mode_token">Token from the login provider</string>
+    <string name="enroll_contacting_controller">Contacting controller…</string>
+    <string name="enroll_waiting_for_login">Waiting for login to complete…</string>
+    <string name="enroll_login_later">Identity added. Log in from its details to finish enrolling.</string>
+    <string name="enroll_identity_exists">Identity %1$s already exists. Remove it before adding it again.</string>
 
     <string name="totp_setup_status">TOTP Setup</string>
     <string name="totp_login_status">TOTP Login</string>

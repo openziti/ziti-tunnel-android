@@ -54,10 +54,20 @@ enum class CMD {
     @SerialName("ztAPIs") val controllers: List<String> = emptyList(),
     val id: ZitiID,
 ) {
-    val identifier: String = if (id.key != null)
+    // only a keychain reference names the identity; a bootstrap config has no key and a PEM key
+    // (what the SDK generates without an enroll key callback) says nothing, both use the controller host
+    val identifier: String = if (id.key?.startsWith("keychain:") == true)
         URI(id.key.removePrefix("keychain:")).let { it.userInfo ?: it.path.removePrefix("/") }
     else
         URI(controller).host.replace(".", "_")
+}
+
+/** How an identity gets created when it logs in with an external JWT signer. */
+@Serializable
+enum class EnrollMode {
+    @SerialName("none") NONE,
+    @SerialName("cert") CERT,
+    @SerialName("token") TOKEN,
 }
 
 /**
@@ -91,6 +101,7 @@ enum class CMD {
 @Serializable data class ExternalAuth(
     @SerialName("Identifier") val identifier: String,
     @SerialName("Provider") val provider: String? = null,
+    @SerialName("EnrollMode") val enrollMode: EnrollMode? = null,
 ): TunnelCommand(CMD.ExternalAuth)
 
 @Serializable data class ExtAuthResult(

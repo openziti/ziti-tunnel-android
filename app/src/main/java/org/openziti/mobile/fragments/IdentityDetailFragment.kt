@@ -33,15 +33,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import org.openziti.mobile.LineView
 import org.openziti.mobile.R
 import org.openziti.mobile.ZitiMobileEdgeApp
+import org.openziti.mobile.chooseLogin
 import org.openziti.mobile.databinding.IdentityBinding
+import org.openziti.mobile.login
+import org.openziti.mobile.message
 import org.openziti.mobile.model.Identity
 import org.openziti.mobile.model.TunnelModel
-import org.openziti.tunnel.JwtSigner
 import org.openziti.tunnel.RouterEvent
 import org.openziti.tunnel.RouterStatus
 import timber.log.Timber
@@ -87,13 +88,9 @@ class IdentityDetailFragment : BaseFragment() {
         model.authState().observe(viewLifecycleOwner) { authState ->
             AuthenticationStatus.text = authState.label
             if (authState is Identity.AuthJWT) {
-                if (authState.providers.size > 1) {
-                    AuthenticationStatus.setOnClickListener {
-                        showJWTSelect(model, authState.providers)
-                    }
-                } else {
-                    AuthenticationStatus.setOnClickListener {
-                        startJwtAuth(model, authState.providers.firstOrNull()?.name)
+                AuthenticationStatus.setOnClickListener {
+                    requireContext().chooseLogin(model, authState.providers) { provider, mode ->
+                        model.login(requireContext(), launcher, provider, mode)
                     }
                 }
             }
@@ -232,39 +229,10 @@ class IdentityDetailFragment : BaseFragment() {
         alertDialog.show()
     }
 
-    private fun showJWTSelect(identity: Identity, providers: List<JwtSigner>) {
-        val names = providers.map { it.name }.toTypedArray()
-        val builder =
-            AlertDialog.Builder(requireContext())
-                .setTitle("Select External Login")
-                .setIcon(android.R.drawable.ic_dialog_dialer)
-                .setNegativeButton("Cancel") { _, _ -> }
-                .setItems(names) { _, which ->
-                    startJwtAuth(identity, providers[which].name)
-                }
-        builder.create().show()
-    }
     private val launcher = AuthTabIntent.registerActivityResultLauncher(this, this::onAuthResult)
     private fun onAuthResult(result: AuthTabIntent.AuthResult) {
         Timber.i("external auth completed: result[${result.resultCode}]")
-        val message = when (result.resultCode) {
-            AuthTabIntent.RESULT_OK -> "Authentication completed"
-            // ziti auth page closes on success
-            AuthTabIntent.RESULT_CANCELED -> "Authentication completed"
-            AuthTabIntent.RESULT_VERIFICATION_FAILED -> "Verification failed"
-            AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> "Verification timed out"
-            else -> "Unknown result code: ${result.resultCode}"
-        }
-
-        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
-    }
-
-    private fun startJwtAuth(identity: Identity, provider: String?) {
-        identity.useJWTSigner(provider).thenApply {
-            AuthTabIntent.Builder().build().apply {
-                launch(launcher, it.url.toUri(), "ziti+auth")
-            }
-        }
+        Toast.makeText(requireContext(), result.message(), Toast.LENGTH_LONG).show()
     }
 
     @Composable

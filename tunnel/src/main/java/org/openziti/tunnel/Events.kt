@@ -89,7 +89,16 @@ data class MFAStatusEvent(
 data class JwtSigner (
     val name: String,
     val issuer: String? = null,
-)
+    @SerialName("enrollToCertEnabled") val canEnrollToCert: Boolean = false,
+    @SerialName("enrollToTokenEnabled") val canEnrollToToken: Boolean = false,
+) {
+    /** Modes the signer lets a new identity be created with, empty if it only logs in existing identities. */
+    val enrollModes: List<EnrollMode>
+        get() = listOfNotNull(
+            EnrollMode.CERT.takeIf { canEnrollToCert },
+            EnrollMode.TOKEN.takeIf { canEnrollToToken },
+        )
+}
 
 @Serializable
 data class Service(

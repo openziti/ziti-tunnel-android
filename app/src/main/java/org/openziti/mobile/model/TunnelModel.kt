@@ -15,6 +15,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -22,10 +23,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
+import org.openziti.mobile.R
 import org.openziti.tunnel.Dump
 import org.openziti.tunnel.DumpResult
 import org.openziti.tunnel.EnableMFA
 import org.openziti.tunnel.Enroll
+import org.openziti.tunnel.EnrollMode
 import org.openziti.tunnel.Event
 import org.openziti.tunnel.ExtAuthResult
 import org.openziti.tunnel.ExternalAuth
@@ -117,9 +120,14 @@ class TunnelModel(
 
         for (alias in aliases) {
             loadConfigFromKeyStore(alias)?.let { cfg ->
-                Log.i("migrating identity from keychain[$alias]")
                 val uri = URI(alias)
                 val id = uri.userInfo ?: uri.path.removePrefix("/")
+                if (configs.containsKey(id)) {
+                    // e.g. enroll-to-cert generated the key but never got the certificate
+                    Log.w("keychain[$alias] belongs to identity[$id] that is already configured, skipping")
+                    return@let
+                }
+                Log.i("migrating identity from keychain[$alias]")
                 val json = Json.encodeToString(ZitiConfig.serializer(), cfg)
                 identitiesDir.resolve(cfg.identifier).outputStream().use {
                     it.write(json.toByteArray())
@@ -201,19 +209,58 @@ class TunnelModel(
 
         val future = tunnel.processCmd(cmd).thenApply {
             Json.decodeFromJsonElement<ZitiConfig>(it!!)
-        }
+        }.thenApply { cfg ->
+            // no credentials: the identity is created by logging in with an external signer
+            val bootstrap = cfg.id.cert == null && cfg.id.key == null
+            val existing = identities[cfg.identifier]
 
-        future.thenApply { cfg ->
+            // once enrolled the config holds the only copy of the identity credentials
+            check(!bootstrap || existing == null || !existing.hasCredentials()) {
+                context().getString(R.string.enroll_identity_exists, cfg.identifier)
+            }
+
+            setEnrollPending(cfg.identifier, bootstrap && (existing?.enrollPending() ?: true))
+
+            // added again while its login is pending: the tunneler has it loaded (it would refuse the load)
+            // and has already offered the signers to the existing identity, a new one would never see them
+            if (bootstrap && existing != null) return@thenApply cfg
+
             val cfgJson = Json.encodeToString(ZitiConfig.serializer(), cfg)
             identitiesDir.resolve(cfg.identifier).outputStream().use {
                 it.write(cfgJson.toByteArray())
             }
 
             loadIdentity(cfg.identifier, cfg)
-        }.exceptionally {
+            cfg
+        }
+
+        future.exceptionally {
             Log.e(it, "enrollment failed")
+            null
         }
         return future
+    }
+
+    private fun enrollPendingKey(id: String) = booleanPreferencesKey("$id.enrollPending")
+
+    internal fun isEnrollPending(id: String): Boolean = runBlocking {
+        context().prefs.data.map { it[enrollPendingKey(id)] ?: false }.first()
+    }
+
+    private suspend fun editEnrollPending(id: String, pending: Boolean) {
+        context().prefs.edit {
+            if (pending) it[enrollPendingKey(id)] = true else it.remove(enrollPendingKey(id))
+        }
+    }
+
+    // blocks: the identity created right after reads the flag back
+    internal fun setEnrollPending(id: String, pending: Boolean) = runBlocking {
+        editEnrollPending(id, pending)
+    }
+
+    /** For event handlers, which run on the main thread. */
+    internal fun clearEnrollPending(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { editEnrollPending(id, false) }
     }
 
     fun dumpIdentity(id: String): CompletableFuture<String> =
@@ -226,8 +273,8 @@ class TunnelModel(
     internal fun refreshIdentity(id: String) =
         tunnel.processCmd(RefreshIdentity(id)).thenAccept{}
 
-    internal fun useJWTSigner(id: String, signer: String?) =
-        tunnel.processCmd(ExternalAuth(id, signer)).thenApply {
+    internal fun useJWTSigner(id: String, signer: String?, mode: EnrollMode? = null) =
+        tunnel.processCmd(ExternalAuth(id, signer, mode)).thenApply {
             Json.decodeFromJsonElement<ExtAuthResult>(it!!)
         }
 
@@ -284,6 +331,14 @@ class TunnelModel(
                     .onFailure { Log.w(it, "failed to remove keystore entry") }
             }
 
+            // enroll-to-cert creates the key before the certificate: a pending or failed enrollment
+            // leaves it behind with no keychain: reference in the config, and the startup migration
+            // would turn it back into an identity
+            Keychain.store.aliases().toList().filter { it.startsWith("ziti://$id@") }.forEach {
+                runCatching { Keychain.store.deleteEntry(it) }
+                    .onFailure { ex -> Log.w(ex, "failed to remove keystore entry[$it]") }
+            }
+
             runCatching {
                 identitiesDir.resolve(id).delete()
             }.onFailure {
@@ -302,6 +357,7 @@ class TunnelModel(
                     val prefKey = disabledKey(identifier)
                     if (it.contains(prefKey))
                         it.remove(prefKey)
+                    it.remove(enrollPendingKey(identifier))
                 }
             }
         }
