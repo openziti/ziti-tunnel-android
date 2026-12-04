@@ -53,14 +53,15 @@ class Identity(
 ): ViewModel() {
     val Context.prefs: DataStore<Preferences> by preferencesDataStore(id)
 
-    sealed class AuthState(val label: String)
+    /** [canManageTotp]: the identity has a session to manage TOTP with, a full one or the partial one of a pending TOTP login */
+    sealed class AuthState(val label: String, val canManageTotp: Boolean = false)
     data object AuthNone: AuthState("Initial")
-    data object Authenticated: AuthState("Authenticated")
+    data object Authenticated: AuthState("Authenticated", canManageTotp = true)
     data class AuthJWT(val providers: List<JwtSigner>): AuthState("Login with JWT")
     /** the auth policy requires a TOTP authenticator to be set up before login can complete */
-    data object EnrollTOTP: AuthState("Set up TOTP")
+    data object EnrollTOTP: AuthState("Set up TOTP", canManageTotp = true)
     /** login needs a TOTP code */
-    data object AuthTOTP: AuthState("Enter TOTP code")
+    data object AuthTOTP: AuthState("Enter TOTP code", canManageTotp = true)
 
     val zitiID: String =
         with(URI(id)){
