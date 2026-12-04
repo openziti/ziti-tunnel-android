@@ -22,7 +22,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonPrimitive
 import org.openziti.mobile.R
 import org.openziti.tunnel.Dump
 import org.openziti.tunnel.DumpResult
@@ -220,6 +219,10 @@ class TunnelModel(
             }
 
             setEnrollPending(cfg.identifier, bootstrap && (existing?.enrollPending() ?: true))
+
+            // added again while its login is pending: the tunneler has it loaded (it would refuse the load)
+            // and has already offered the signers to the existing identity, a new one would never see them
+            if (bootstrap && existing != null) return@thenApply cfg
 
             val cfgJson = Json.encodeToString(ZitiConfig.serializer(), cfg)
             identitiesDir.resolve(cfg.identifier).outputStream().use {
