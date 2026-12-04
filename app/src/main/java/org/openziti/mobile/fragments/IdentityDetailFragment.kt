@@ -87,6 +87,8 @@ class IdentityDetailFragment : BaseFragment() {
         }
         model.authState().observe(viewLifecycleOwner) { authState ->
             AuthenticationStatus.text = authState.label
+            TotpRow.isEnabled = authState.canManageTotp
+            TotpRow.alpha = if (authState.canManageTotp) 1f else 0.4f
             if (authState is Identity.AuthJWT) {
                 AuthenticationStatus.setOnClickListener {
                     requireContext().chooseLogin(model, authState.providers) { provider, mode ->
