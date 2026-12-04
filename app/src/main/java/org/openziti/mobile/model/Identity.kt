@@ -224,7 +224,7 @@ class Identity(
                     status.postValue("Active")
                     authState.value = Authenticated
                     if (pendingEnroll.getAndSet(false)) {
-                        tunnel.setEnrollPending(id, false)
+                        tunnel.clearEnrollPending(id)
                     }
                 } else {
                     status.postValue(ev.status)

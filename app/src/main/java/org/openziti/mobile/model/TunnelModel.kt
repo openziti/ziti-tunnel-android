@@ -15,6 +15,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -246,10 +247,20 @@ class TunnelModel(
         context().prefs.data.map { it[enrollPendingKey(id)] ?: false }.first()
     }
 
-    internal fun setEnrollPending(id: String, pending: Boolean) = runBlocking {
+    private suspend fun editEnrollPending(id: String, pending: Boolean) {
         context().prefs.edit {
             if (pending) it[enrollPendingKey(id)] = true else it.remove(enrollPendingKey(id))
         }
+    }
+
+    // blocks: the identity created right after reads the flag back
+    internal fun setEnrollPending(id: String, pending: Boolean) = runBlocking {
+        editEnrollPending(id, pending)
+    }
+
+    /** For event handlers, which run on the main thread. */
+    internal fun clearEnrollPending(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { editEnrollPending(id, false) }
     }
 
     fun dumpIdentity(id: String): CompletableFuture<String> =
