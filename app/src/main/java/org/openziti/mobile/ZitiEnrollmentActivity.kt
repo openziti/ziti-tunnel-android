@@ -59,7 +59,12 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,6 +81,9 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
 
         // how long to wait for the controller to offer its external signers
         private const val AUTH_WAIT = 30_000L
+
+        // how long to wait for the identity to authenticate once the login page has closed
+        private const val LOGIN_WAIT = 30_000L
     }
 
     private val model get() = (application as ZitiMobileEdgeApp).model
@@ -84,6 +92,9 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
     private var busy by mutableStateOf<Int?>(null)
 
     private val authLauncher = AuthTabIntent.registerActivityResultLauncher(this, this::onAuthResult)
+
+    // set when the login page has closed, whether the login completed or the user dismissed it
+    private val authTabClosed = MutableStateFlow(false)
 
     private lateinit var binding: ActivityZitiEnrollmentBinding
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,10 +225,16 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
         when (state) {
             is Identity.AuthJWT -> chooseLogin(identity, state.providers, onCancel = ::addedNotEnrolled) { provider, mode ->
                 busy = R.string.enroll_waiting_for_login
-                identity.login(this, authLauncher, provider, mode)
+                authTabClosed.value = false
+                identity.login(this, authLauncher, provider, mode, onFailure = ::addedNotEnrolled)
                 lifecycleScope.launch {
-                    identity.authStates().first { it is Identity.Authenticated }
-                    enrolled()
+                    // no limit while the login page is open; once it has closed the identity
+                    // authenticates within moments, or the login did not complete
+                    val authenticated = merge(
+                        identity.authStates().filter { it is Identity.Authenticated }.map { true },
+                        authTabClosed.filter { it }.map { delay(LOGIN_WAIT); false },
+                    ).first()
+                    if (authenticated) enrolled() else addedNotEnrolled()
                 }
             }
             is Identity.Authenticated -> enrolled()
@@ -227,6 +244,7 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
 
     private fun onAuthResult(result: AuthTabIntent.AuthResult) {
         Timber.tag(TAG).i("external auth completed: result[${result.resultCode}]")
+        authTabClosed.value = true
         Toast.makeText(this, result.message(), Toast.LENGTH_LONG).show()
     }
 

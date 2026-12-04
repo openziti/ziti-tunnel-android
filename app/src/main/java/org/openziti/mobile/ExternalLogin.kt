@@ -69,17 +69,19 @@ private val EnrollMode.label: Int
         EnrollMode.NONE -> R.string.ext_login
     }
 
-/** Starts the external login in an auth tab, [launcher] gets the result. */
+/** Starts the external login in an auth tab, [launcher] gets the result; [onFailure] runs if it cannot be started. */
 internal fun Identity.login(
     context: Context,
     launcher: ActivityResultLauncher<Intent>,
     provider: String?,
     mode: EnrollMode?,
+    onFailure: () -> Unit = {},
 ) {
     val ui = ContextCompat.getMainExecutor(context)
     useJWTSigner(provider, mode).whenCompleteAsync({ auth, ex ->
         if (ex != null) {
             Toast.makeText(context, (ex.cause ?: ex).localizedMessage, Toast.LENGTH_LONG).show()
+            onFailure()
         } else {
             AuthTabIntent.Builder().build().launch(launcher, auth.url.toUri(), "ziti+auth")
         }
