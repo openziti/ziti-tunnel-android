@@ -18,11 +18,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.openziti.tunnel.ConfigEvent
 import org.openziti.tunnel.ContextEvent
+import org.openziti.tunnel.EnrollMode
 import org.openziti.tunnel.Event
 import org.openziti.tunnel.ExtAuthResult
 import org.openziti.tunnel.ExtJWTEvent
@@ -40,6 +42,7 @@ import org.openziti.tunnel.ZitiConfig
 import java.net.URI
 import java.time.Clock.*
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
 import timber.log.Timber as Log
 
 class Identity(
@@ -67,6 +70,13 @@ class Identity(
     internal var lastRefresh = systemUTC().instant()
     private val authState = MutableStateFlow<AuthState>(AuthNone)
     fun authState() = authState.asLiveData()
+    fun authStates(): StateFlow<AuthState> = authState
+
+    // set while the identity was added without credentials and has not logged in yet:
+    // the first external login is what enrolls it
+    private val pendingEnroll = AtomicBoolean(tunnel.isEnrollPending(id))
+    fun enrollPending() = pendingEnroll.get()
+    internal fun hasCredentials() = cfg.id.cert != null || cfg.id.key != null
 
     fun name(): LiveData<String> = name
     internal val name = MutableLiveData(id)
@@ -139,8 +149,8 @@ class Identity(
         }
     }
 
-    fun useJWTSigner(signer: String?): CompletableFuture<ExtAuthResult> =
-        tunnel.useJWTSigner(id, signer)
+    fun useJWTSigner(signer: String?, mode: EnrollMode? = null): CompletableFuture<ExtAuthResult> =
+        tunnel.useJWTSigner(id, signer, mode)
 
     /** Starts an enrollment; until it is verified, asking again returns the same one, so a dismissed setup can resume. */
     fun enrollMFA(): CompletableFuture<MfaEnrollment> = tunnel.enableMFA(id)
@@ -182,7 +192,8 @@ class Identity(
     fun delete() {
         setEnabled(false)
         tunnel.context().preferencesDataStoreFile(id).delete()
-        tunnel.deleteIdentity(id, cfg.id.key?.removePrefix("keychain:"))
+        // only a keychain: key has a keystore entry to remove, a PEM key lives in the config
+        tunnel.deleteIdentity(id, cfg.id.key?.takeIf { it.startsWith("keychain:") }?.removePrefix("keychain:"))
     }
 
     private fun updateConfig(config: ZitiConfig) {
@@ -212,6 +223,9 @@ class Identity(
                 if (ev.status == "OK") {
                     status.postValue("Active")
                     authState.value = Authenticated
+                    if (pendingEnroll.getAndSet(false)) {
+                        tunnel.setEnrollPending(id, false)
+                    }
                 } else {
                     status.postValue(ev.status)
                 }

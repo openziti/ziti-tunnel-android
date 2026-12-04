@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.auth.AuthTabIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,9 +59,12 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.openziti.mobile.databinding.ActivityZitiEnrollmentBinding
+import org.openziti.mobile.model.Identity
 import timber.log.Timber
 import java.net.URL
 
@@ -68,7 +73,17 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
 
     companion object {
         val TAG: String = ZitiEnrollmentActivity::class.java.simpleName
+
+        // how long to wait for the controller to offer its external signers
+        private const val AUTH_WAIT = 30_000L
     }
+
+    private val model get() = (application as ZitiMobileEdgeApp).model
+
+    // string shown while an identity added without credentials is being logged in
+    private var busy by mutableStateOf<Int?>(null)
+
+    private val authLauncher = AuthTabIntent.registerActivityResultLauncher(this, this::onAuthResult)
 
     private lateinit var binding: ActivityZitiEnrollmentBinding
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,6 +128,17 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
             Column {
                 EnrollmentTitle { this@ZitiEnrollmentActivity.finish() }
 
+                busy?.let {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Text(stringResource(it))
+                    }
+                }
+
                 EnrollmentCard(R.drawable.jwt, R.string.keyaction) {
                     jwtEnroll(jwtLauncher)
                 }
@@ -143,19 +169,65 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
     }
 
     private fun enroll(jwt: String) {
-        val resultFuture = (application as ZitiMobileEdgeApp).model.enroll(jwt)
+        if (busy != null) return
+
+        val resultFuture = model.enroll(jwt)
 
         lifecycleScope.launch {
             runCatching {
                 resultFuture.await()
-            }.onSuccess { _ ->
-                finish()
-                Toast.makeText(this@ZitiEnrollmentActivity, "enrolled!", Toast.LENGTH_LONG).show()
+            }.onSuccess { cfg ->
+                val identity = cfg?.let { model.identity(it.identifier) }
+                if (identity?.enrollPending() == true) {
+                    awaitLogin(identity)
+                } else {
+                    enrolled()
+                }
             }.onFailure { ex ->
                 Timber.tag(TAG).e(ex, "enrollment failed")
                 Toast.makeText(this@ZitiEnrollmentActivity, ex.localizedMessage, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun enrolled() {
+        finish()
+        Toast.makeText(this, "enrolled!", Toast.LENGTH_LONG).show()
+    }
+
+    private fun addedNotEnrolled() {
+        busy = null
+        finish()
+        Toast.makeText(this, R.string.enroll_login_later, Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * The identity was added without credentials: wait for the controller to offer its external signers,
+     * pick one (and how to create the identity) and finish when the login completes.
+     */
+    private suspend fun awaitLogin(identity: Identity) {
+        busy = R.string.enroll_contacting_controller
+        val state = withTimeoutOrNull(AUTH_WAIT) {
+            identity.authStates().first { it is Identity.AuthJWT || it is Identity.Authenticated }
+        }
+
+        when (state) {
+            is Identity.AuthJWT -> chooseLogin(identity, state.providers, onCancel = ::addedNotEnrolled) { provider, mode ->
+                busy = R.string.enroll_waiting_for_login
+                identity.login(this, authLauncher, provider, mode)
+                lifecycleScope.launch {
+                    identity.authStates().first { it is Identity.Authenticated }
+                    enrolled()
+                }
+            }
+            is Identity.Authenticated -> enrolled()
+            else -> addedNotEnrolled()
+        }
+    }
+
+    private fun onAuthResult(result: AuthTabIntent.AuthResult) {
+        Timber.tag(TAG).i("external auth completed: result[${result.resultCode}]")
+        Toast.makeText(this, result.message(), Toast.LENGTH_LONG).show()
     }
 
     private fun enroll(jwtUri: Uri) {
