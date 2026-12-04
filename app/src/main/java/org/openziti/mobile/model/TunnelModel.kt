@@ -317,6 +317,14 @@ class TunnelModel(
                     .onFailure { Log.w(it, "failed to remove keystore entry") }
             }
 
+            // enroll-to-cert creates the key before the certificate: a pending or failed enrollment
+            // leaves it behind with no keychain: reference in the config, and the startup migration
+            // would turn it back into an identity
+            Keychain.store.aliases().toList().filter { it.startsWith("ziti://$id@") }.forEach {
+                runCatching { Keychain.store.deleteEntry(it) }
+                    .onFailure { ex -> Log.w(ex, "failed to remove keystore entry[$it]") }
+            }
+
             runCatching {
                 identitiesDir.resolve(id).delete()
             }.onFailure {
