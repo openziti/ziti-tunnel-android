@@ -259,10 +259,16 @@ class Identity(
             }
 
             is MFAStatusEvent -> {
-                // on success the SDK moves on with its own event (another challenge, or ContextEvent OK);
-                // a failure leaves the prompt up so the code can be retried
-                if (ev.success && (ev.operation == MfaOperation.AUTH_STATUS ||
-                            ev.operation == MfaOperation.ENROLLMENT_VERIFICATION)) {
+                // a login prompt is done once its code is accepted: the SDK moves on with its own event
+                // (another challenge, or ContextEvent OK). A failure leaves the prompt up so the code can be retried.
+                // Enrolling or entering a code while there is no prompt, as when TOTP is set up from the details
+                // screen of an authenticated identity, changes nothing: no event follows to set the state again.
+                val prompt = when (ev.operation) {
+                    MfaOperation.AUTH_STATUS -> AuthTOTP
+                    MfaOperation.ENROLLMENT_VERIFICATION -> EnrollTOTP
+                    else -> null
+                }
+                if (ev.success && prompt != null && authState.value == prompt) {
                     authState.value = AuthNone
                 }
             }
