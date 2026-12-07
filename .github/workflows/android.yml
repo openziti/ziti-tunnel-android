@@ -74,3 +74,10 @@ jobs:
       with:
         name: ziti-mobile-edge-${{ env.BUILD_TYPE }}.apk
         path: app/build/outputs/apk/*/*.apk
+
+    # the R8 mapping, to retrace a crash trace from the Release build
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ziti-mobile-edge-${{ env.BUILD_TYPE }}-mapping.txt
+        path: app/build/outputs/mapping/*/mapping.txt
+        if-no-files-found: ignore
