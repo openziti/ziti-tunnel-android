@@ -2,7 +2,7 @@
 /*
  * Copyright (c) 2025 NetFoundry. All rights reserved.
  */
-import org.jetbrains.kotlin.konan.properties.Properties
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.app)
