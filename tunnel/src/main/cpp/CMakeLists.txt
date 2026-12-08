@@ -74,6 +74,9 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 # <errno.h> directly (see LWIP_ERRNO_STDINCLUDE in lwip/errno.h).
 add_compile_definitions(LWIP_ERRNO_STDINCLUDE)
 
+# tlsuv TLS backend: BoringSSL from vcpkg, built shared (see tunnel/vcpkg-triplets)
+set(TLSUV_TLSLIB boringssl CACHE STRING "tlsuv TLS implementation" FORCE)
+
 if (tunnel_DIR)
     add_subdirectory(${tunnel_DIR} ${CMAKE_CURRENT_BINARY_DIR}/tunnel-sdk)
 else (tunnel_DIR)
