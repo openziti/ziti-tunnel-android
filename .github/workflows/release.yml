@@ -75,10 +75,24 @@ jobs:
             gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" > /dev/null
           fi
 
+          # release notes: every change since the latest release or pre-release (not counting the rolling tag itself)
+          prev=$(gh release list --exclude-drafts --json tagName,createdAt \
+            --jq "[.[] | select(.tagName != \"${TAG}\")] | sort_by(.createdAt) | last | .tagName // empty")
+          notes=$(mktemp)
+          {
+            echo "Rolling build of \`main\` at ${GITHUB_SHA:0:7}."
+            if [ -n "${prev}" ]; then
+              # the rolling tag already points at the commit that was just built
+              echo
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+                -f tag_name="${TAG}" -f previous_tag_name="${prev}" --jq .body
+            fi
+          } > "${notes}"
+
           if gh release view "${TAG}" > /dev/null 2>&1; then
-            gh release edit "${TAG}" --prerelease
+            gh release edit "${TAG}" --prerelease --notes-file "${notes}"
           else
-            gh release create "${TAG}" --verify-tag --prerelease --title "${TAG}" --notes ""
+            gh release create "${TAG}" --verify-tag --prerelease --title "${TAG}" --notes-file "${notes}"
           fi
 
           gh release upload "${TAG}" "${files[@]}" --clobber
