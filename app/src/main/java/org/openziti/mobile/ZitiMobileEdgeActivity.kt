@@ -4,12 +4,14 @@
 
 package org.openziti.mobile
 
+import android.Manifest
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.net.VpnService
 import android.os.Build
@@ -22,9 +24,11 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
+import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.add
 import androidx.fragment.app.commit
 import androidx.lifecycle.Lifecycle
@@ -38,6 +42,7 @@ import org.openziti.mobile.fragments.AboutFragment
 import org.openziti.mobile.fragments.AdvancedFragment
 import org.openziti.mobile.fragments.IdentityDetailFragment
 import org.openziti.mobile.model.TunnelModel
+import timber.log.Timber as Log
 
 class ZitiMobileEdgeActivity : AppCompatActivity() {
 
@@ -64,6 +69,10 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
     private val MainLogo by lazy { binding.MainLogo }
 
     lateinit var prefs: SharedPreferences
+
+    private val notificationPermission = registerForActivityResult(RequestPermission()) {
+        Log.i("notification permission granted[$it]")
+    }
     var isMenuOpen = false
 
     var state = "startActivity"
@@ -243,16 +252,7 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
                 seen += ctx.id
                 if (identityViews[ctx.id] == null) {
                     val identityitem = IdentityItemView(this, ctx)
-                    identityitem.setOnClickListener {
-                        supportFragmentManager.commit {
-                            add<IdentityDetailFragment>(R.id.fragment_container_view, "identity",
-                                Bundle(1).apply{
-                                    putString(IdentityDetailFragment.ID, ctx.id)
-                                }
-                            )
-                            addToBackStack("identity")
-                        }
-                    }
+                    identityitem.setOnClickListener { showIdentity(ctx.id) }
                     identityViews[ctx.id] = identityitem
                     IdentityListing.addView(identityitem)
                 }
@@ -283,6 +283,45 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
                     delay(1000)
                 }
             }
+        }
+
+        if (savedInstanceState == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                // Android stops showing the dialog by itself once it was refused twice
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            openSignIn(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openSignIn(intent)
+    }
+
+    /** Opens the identity a sign-in notification is about, with its prompt up. */
+    private fun openSignIn(intent: Intent?) {
+        val id = intent?.getStringExtra(SignInNotifier.EXTRA_IDENTITY) ?: return
+        intent.removeExtra(SignInNotifier.EXTRA_IDENTITY)
+        if (model.identity(id) == null) {
+            Log.w("sign-in notification for unknown identity[$id]")
+            return
+        }
+        supportFragmentManager.popBackStack("identity", FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        showIdentity(id, prompt = true)
+    }
+
+    private fun showIdentity(id: String, prompt: Boolean = false) {
+        supportFragmentManager.commit {
+            add<IdentityDetailFragment>(R.id.fragment_container_view, "identity",
+                Bundle(2).apply {
+                    putString(IdentityDetailFragment.ID, id)
+                    putBoolean(IdentityDetailFragment.PROMPT, prompt)
+                }
+            )
+            addToBackStack("identity")
         }
     }
 
