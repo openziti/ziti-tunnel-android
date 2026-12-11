@@ -124,4 +124,10 @@
     <string name="totp_recovery_none">No recovery codes available.</string>
     <string name="totp_copied">Copied</string>
 
+    <string name="sign_in_channel_name">Sign-in required</string>
+    <string name="sign_in_channel_description">Alerts when an identity needs you to sign in again</string>
+    <string name="sign_in_login">Sign in to restore its services</string>
+    <string name="sign_in_totp_code">Enter a TOTP code to restore its services</string>
+    <string name="sign_in_totp_setup">Set up TOTP to restore its services</string>
+
 </resources>
