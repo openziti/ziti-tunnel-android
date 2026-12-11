@@ -185,4 +185,6 @@ dependencies {
     implementation(libs.browser)
     implementation(libs.runtime.livedata)
     implementation(libs.timber)
+
+    testImplementation(libs.junit)
 }
