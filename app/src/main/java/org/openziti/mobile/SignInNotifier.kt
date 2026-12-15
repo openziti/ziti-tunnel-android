@@ -10,6 +10,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -18,9 +19,12 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.asLiveData
+import kotlinx.coroutines.flow.StateFlow
 import org.openziti.mobile.model.Identity
 import org.openziti.mobile.model.TunnelModel
 import timber.log.Timber as Log
+import java.util.UUID
 
 /**
  * Posts a notification for each identity that needs the user to sign in again (external login, TOTP code, TOTP setup)
@@ -31,13 +35,14 @@ class SignInNotifier(
     private val context: Context,
     private val model: TunnelModel,
     /** whether the VPN is on: with it off the services are not in use, and a backgrounded app gets frozen */
-    private val tunnelUp: () -> Boolean,
+    private val tunnelUp: StateFlow<Boolean>,
 ) {
     private val tracker = SignInTracker()
     private val notifications = NotificationManagerCompat.from(context)
-    private val watched = mutableMapOf<Identity, Observer<Identity.AuthState>>()
+    /** identity -> stops watching it */
+    private val watched = mutableMapOf<Identity, () -> Unit>()
     private val main = Handler(Looper.getMainLooper())
-    private val graceOver = Runnable { perform(tracker.graceOver(tunnelUp())) }
+    private val graceOver = Runnable { perform(tracker.graceOver()) }
 
     /** Call on the main thread, once. */
     fun start() {
@@ -53,6 +58,7 @@ class SignInNotifier(
             })
 
         model.identities().observeForever { list -> watch(list) }
+        tunnelUp.asLiveData().observeForever { perform(tracker.setTunnelUp(it)) }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -71,16 +77,18 @@ class SignInNotifier(
     private fun watch(identities: List<Identity>) {
         // removed first: an identity replaced under the same id must not lose the new one's state
         (watched.keys - identities.toSet()).forEach { gone ->
-            watched.remove(gone)?.let { gone.authState().removeObserver(it) }
+            watched.remove(gone)?.invoke()
             perform(tracker.remove(gone.id))
         }
         for (identity in identities) {
             if (identity in watched) continue
+            // authState() makes a new LiveData on each call: the observer has to be removed from this one
+            val states = identity.authState()
             val observer = Observer<Identity.AuthState> {
                 perform(tracker.update(identity.id, it.signInPrompt()))
             }
-            watched[identity] = observer
-            identity.authState().observeForever(observer)
+            states.observeForever(observer)
+            watched[identity] = { states.removeObserver(observer) }
         }
     }
 
@@ -107,7 +115,10 @@ class SignInNotifier(
         })
         val open = PendingIntent.getActivity(context, id.hashCode(),
             Intent(context, ZitiMobileEdgeActivity::class.java)
+                // the data keeps each identity's PendingIntent apart: extras and request codes do not
+                .setData(Uri.fromParts("ziti-identity", id, null))
                 .putExtra(EXTRA_IDENTITY, id)
+                .putExtra(EXTRA_TOKEN, token)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -127,7 +138,18 @@ class SignInNotifier(
         /** the VPN service's foreground notification is 1 */
         const val NOTIFICATION_ID = 2
         const val EXTRA_IDENTITY = "org.openziti.mobile.extra.SIGN_IN_IDENTITY"
+        private const val EXTRA_TOKEN = "org.openziti.mobile.extra.SIGN_IN_TOKEN"
         /** time in the background before notifying: enough to sign in through a browser or read an authenticator app */
         const val BACKGROUND_GRACE_MS = 60_000L
+
+        /**
+         * Marks this process's notifications: the activity is exported, so any app can send it [EXTRA_IDENTITY]. One per
+         * process is enough, as [start] removes the notifications an earlier process left.
+         */
+        private val token = UUID.randomUUID().toString()
+
+        /** The identity whose sign-in notification sent [intent], or null if it did not come from one. */
+        fun identityOf(intent: Intent): String? =
+            intent.getStringExtra(EXTRA_IDENTITY)?.takeIf { intent.getStringExtra(EXTRA_TOKEN) == token }
     }
 }

@@ -15,7 +15,7 @@ import org.openziti.mobile.SignInPrompt.TOTP_SETUP
 import org.openziti.mobile.model.Identity
 
 class SignInTrackerTest {
-    private val tracker = SignInTracker()
+    private val tracker = SignInTracker().apply { setTunnelUp(true) }
 
     @Test
     fun postsInBackground() {
@@ -50,7 +50,7 @@ class SignInTrackerTest {
         assertEquals(emptyList<SignInAction>(), tracker.setForeground(true))
         assertEquals(emptyList<SignInAction>(), tracker.update("a", LOGIN))
         assertEquals(emptyList<SignInAction>(), tracker.setForeground(false))
-        assertEquals(listOf(Post("a", LOGIN)), tracker.graceOver(tunnelUp = true))
+        assertEquals(listOf(Post("a", LOGIN)), tracker.graceOver())
     }
 
     @Test
@@ -58,7 +58,7 @@ class SignInTrackerTest {
         tracker.setForeground(true)
         tracker.setForeground(false)
         assertEquals(emptyList<SignInAction>(), tracker.update("a", TOTP_CODE))
-        assertEquals(listOf(Post("a", TOTP_CODE)), tracker.graceOver(tunnelUp = true))
+        assertEquals(listOf(Post("a", TOTP_CODE)), tracker.graceOver())
     }
 
     @Test
@@ -67,23 +67,65 @@ class SignInTrackerTest {
         tracker.update("a", LOGIN)
         tracker.setForeground(false)
         tracker.setForeground(true)
-        assertEquals(emptyList<SignInAction>(), tracker.graceOver(tunnelUp = true))
+        assertEquals(emptyList<SignInAction>(), tracker.graceOver())
     }
 
     @Test
     fun graceOverWithTunnelDownPostsNothing() {
+        tracker.setTunnelUp(false)
         tracker.setForeground(true)
         tracker.update("a", LOGIN)
         tracker.setForeground(false)
-        assertEquals(emptyList<SignInAction>(), tracker.graceOver(tunnelUp = false))
+        assertEquals(emptyList<SignInAction>(), tracker.graceOver())
         assertEquals(emptyList<SignInAction>(), tracker.update("a", TOTP_CODE))
+    }
+
+    @Test
+    fun tunnelUpInBackgroundPostsWhatIsNeeded() {
+        tracker.setTunnelUp(false)
+        tracker.setForeground(true)
+        tracker.update("a", LOGIN)
+        tracker.setForeground(false)
+        tracker.graceOver()
+        assertEquals(listOf(Post("a", LOGIN)), tracker.setTunnelUp(true))
+    }
+
+    @Test
+    fun tunnelUpWithinGraceWaits() {
+        tracker.setTunnelUp(false)
+        tracker.setForeground(true)
+        tracker.update("a", LOGIN)
+        tracker.setForeground(false)
+        assertEquals(emptyList<SignInAction>(), tracker.setTunnelUp(true))
+        assertEquals(listOf(Post("a", LOGIN)), tracker.graceOver())
+    }
+
+    @Test
+    fun tunnelUpInForegroundPostsNothing() {
+        tracker.setTunnelUp(false)
+        tracker.update("a", LOGIN)
+        tracker.setForeground(true)
+        assertEquals(emptyList<SignInAction>(), tracker.setTunnelUp(true))
+    }
+
+    @Test
+    fun updateWithTunnelDownWaitsForIt() {
+        tracker.setTunnelUp(false)
+        assertEquals(emptyList<SignInAction>(), tracker.update("a", LOGIN))
+        assertEquals(listOf(Post("a", LOGIN)), tracker.setTunnelUp(true))
+    }
+
+    @Test
+    fun tunnelDownCancelsPosted() {
+        tracker.update("a", LOGIN)
+        assertEquals(listOf(Cancel("a")), tracker.setTunnelUp(false))
     }
 
     @Test
     fun updateAfterGracePostsAtOnce() {
         tracker.setForeground(true)
         tracker.setForeground(false)
-        tracker.graceOver(tunnelUp = true)
+        tracker.graceOver()
         assertEquals(listOf(Post("a", LOGIN)), tracker.update("a", LOGIN))
     }
 
@@ -93,7 +135,7 @@ class SignInTrackerTest {
         tracker.update("a", LOGIN)
         assertEquals(emptyList<SignInAction>(), tracker.update("a", null))
         tracker.setForeground(false)
-        assertEquals(emptyList<SignInAction>(), tracker.graceOver(tunnelUp = true))
+        assertEquals(emptyList<SignInAction>(), tracker.graceOver())
     }
 
     @Test
@@ -109,7 +151,7 @@ class SignInTrackerTest {
         tracker.setForeground(true)
         assertEquals(emptyList<SignInAction>(), tracker.update("a", TOTP_CODE))
         tracker.setForeground(false)
-        assertEquals(listOf(Post("a", TOTP_CODE)), tracker.graceOver(tunnelUp = true))
+        assertEquals(listOf(Post("a", TOTP_CODE)), tracker.graceOver())
     }
 
     @Test
@@ -117,7 +159,7 @@ class SignInTrackerTest {
         tracker.update("a", LOGIN)
         tracker.setForeground(true)
         tracker.setForeground(false)
-        assertEquals(emptyList<SignInAction>(), tracker.graceOver(tunnelUp = true))
+        assertEquals(emptyList<SignInAction>(), tracker.graceOver())
     }
 
     @Test
@@ -133,7 +175,7 @@ class SignInTrackerTest {
         tracker.update("a", LOGIN)
         assertEquals(emptyList<SignInAction>(), tracker.remove("a"))
         tracker.setForeground(false)
-        assertEquals(emptyList<SignInAction>(), tracker.graceOver(tunnelUp = true))
+        assertEquals(emptyList<SignInAction>(), tracker.graceOver())
     }
 
     @Test
@@ -142,7 +184,7 @@ class SignInTrackerTest {
         tracker.update("a", LOGIN)
         tracker.update("b", TOTP_CODE)
         tracker.setForeground(false)
-        assertEquals(setOf(Post("a", LOGIN), Post("b", TOTP_CODE)), tracker.graceOver(tunnelUp = true).toSet())
+        assertEquals(setOf(Post("a", LOGIN), Post("b", TOTP_CODE)), tracker.graceOver().toSet())
     }
 
     @Test
@@ -151,7 +193,7 @@ class SignInTrackerTest {
         tracker.dropped("a")
         tracker.setForeground(true)
         tracker.setForeground(false)
-        assertEquals(listOf(Post("a", LOGIN)), tracker.graceOver(tunnelUp = true))
+        assertEquals(listOf(Post("a", LOGIN)), tracker.graceOver())
     }
 
     @Test

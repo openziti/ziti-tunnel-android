@@ -303,7 +303,7 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
 
     /** Opens the identity a sign-in notification is about, with its prompt up. */
     private fun openSignIn(intent: Intent?) {
-        val id = intent?.getStringExtra(SignInNotifier.EXTRA_IDENTITY) ?: return
+        val id = intent?.let(SignInNotifier::identityOf) ?: return
         intent.removeExtra(SignInNotifier.EXTRA_IDENTITY)
         if (model.identity(id) == null) {
             Log.w("sign-in notification for unknown identity[$id]")

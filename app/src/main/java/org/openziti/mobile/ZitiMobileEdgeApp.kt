@@ -33,7 +33,7 @@ class ZitiMobileEdgeApp: Application() {
         Log.i("native[ziti-tunnel]: ${Tunnel.zitiTunnelVersion()}")
 
         model = TunnelModel(tunnel) { this }
-        SignInNotifier(this, model) { tunnel.isActive() }.start()
+        SignInNotifier(this, model, tunnel.active()).start()
 
         app = this
         DebugInfo.init(this)
