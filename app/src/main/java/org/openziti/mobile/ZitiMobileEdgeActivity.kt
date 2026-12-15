@@ -228,7 +228,7 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
                     val intent = withContext(Dispatchers.IO) {
                         DebugInfo.feedbackIntent(app = ZitiMobileEdgeApp.app)
                     }
-                    startActivity(Intent.createChooser(intent, "Send Email"))
+                    startActivity(Intent.createChooser(intent, "Send feedback"))
                 } finally {
                     button.isEnabled = true
                     button.alpha = 1f
