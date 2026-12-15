@@ -26,6 +26,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -159,7 +160,7 @@ sealed class DebugInfo(val wrap: Boolean = false) {
             runCatching {
                 val ztx = zme.model.identities().value?.first { it.zitiID == name }
                 ztx?.let {
-                    zme.model.dumpIdentity(it.id).get()
+                    zme.model.dumpIdentity(it.id).get(5, TimeUnit.SECONDS)
                 } ?: "not found"
             }.onSuccess {
                 append(it)

@@ -30,8 +30,10 @@ import androidx.fragment.app.commit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openziti.mobile.databinding.DashboardBinding
 import org.openziti.mobile.debug.DebugInfo
 import org.openziti.mobile.fragments.AboutFragment
@@ -217,9 +219,21 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
             }
         }
 
-        FeedbackButton.setOnClickListener {
-            startActivity(Intent.createChooser(DebugInfo.feedbackIntent(app = ZitiMobileEdgeApp.app),
-                "Send Email"))
+        FeedbackButton.setOnClickListener { button ->
+            // Building the bundle (logcat, heap dump, zip) takes seconds: keep it off the main thread.
+            button.isEnabled = false
+            button.alpha = 0.5f
+            lifecycleScope.launch {
+                try {
+                    val intent = withContext(Dispatchers.IO) {
+                        DebugInfo.feedbackIntent(app = ZitiMobileEdgeApp.app)
+                    }
+                    startActivity(Intent.createChooser(intent, "Send Email"))
+                } finally {
+                    button.isEnabled = true
+                    button.alpha = 1f
+                }
+            }
         }
         SupportButton.setOnClickListener {
             launchUrl("https://support.netfoundry.io")
