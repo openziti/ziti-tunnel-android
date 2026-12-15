@@ -19,7 +19,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import org.openziti.log.NativeLog
 import timber.log.Timber as Log
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -136,8 +135,10 @@ class Tunnel(app: Application, ): Runnable {
         startTime?.elapsedNow() ?: Duration.ZERO
 
 
-    private val active = AtomicBoolean(false)
-    fun isActive() = active.get()
+    private val active = MutableStateFlow(false)
+    fun isActive() = active.value
+    /** whether the network interface is up, as [isActive] */
+    fun active(): StateFlow<Boolean> = active
     fun startNetworkInterface(fd: ParcelFileDescriptor) {
         if (active.compareAndSet(false, true)) {
             startTime = TimeSource.Monotonic.markNow()

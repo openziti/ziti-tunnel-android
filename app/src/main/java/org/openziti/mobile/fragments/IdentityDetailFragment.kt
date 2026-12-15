@@ -43,6 +43,7 @@ import org.openziti.mobile.login
 import org.openziti.mobile.message
 import org.openziti.mobile.model.Identity
 import org.openziti.mobile.model.TunnelModel
+import org.openziti.mobile.signInPrompt
 import org.openziti.tunnel.RouterEvent
 import org.openziti.tunnel.RouterStatus
 import timber.log.Timber
@@ -103,6 +104,13 @@ class IdentityDetailFragment : BaseFragment() {
                 AuthenticationStatus.setOnClickListener { startTotpEnrollment() }
             }
             else AuthenticationStatus.setOnClickListener(null)
+
+            // opened from a sign-in notification: prompt once the identity is seen to need it. Other states do not end
+            // the wait: right after the app starts it can pass through Authenticated before the SDK asks for TOTP.
+            if (requireArguments().getBoolean(PROMPT) && authState.signInPrompt() != null) {
+                requireArguments().remove(PROMPT)
+                AuthenticationStatus.performClick()
+            }
         }
 
         TotpRow.setOnClickListener {
@@ -386,5 +394,7 @@ class IdentityDetailFragment : BaseFragment() {
             .height(375.dp)
             .padding(16.dp)
         const val ID = "id"
+        /** Boolean: open the identity's sign-in prompt once the identity is seen to need it */
+        const val PROMPT = "prompt"
     }
 }
