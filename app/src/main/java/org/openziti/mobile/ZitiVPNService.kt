@@ -217,6 +217,8 @@ class ZitiVPNService : VpnService(), CoroutineScope {
 
     override fun onDestroy() {
         Log.i("onDestroy")
+        // the VPN goes with the service, as when it is disconnected in Settings or another VPN takes over: no STOP comes
+        tun.stopNetworkInterface()
         ZitiMobileEdgeApp.vpnService = null
         connMgr.unregisterNetworkCallback(networkMonitor)
         connMgr.removeDefaultNetworkActiveListener(netListener)
