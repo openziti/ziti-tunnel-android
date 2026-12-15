@@ -8,13 +8,16 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
@@ -39,6 +42,8 @@ class SignInNotifier(
 ) {
     private val tracker = SignInTracker()
     private val notifications = NotificationManagerCompat.from(context)
+    /** identities whose notification is up */
+    private val shown = mutableSetOf<String>()
     /** identity -> stops watching it */
     private val watched = mutableMapOf<Identity, () -> Unit>()
     private val main = Handler(Looper.getMainLooper())
@@ -56,6 +61,12 @@ class SignInNotifier(
                 NotificationManager.IMPORTANCE_HIGH).apply {
                 description = context.getString(R.string.sign_in_channel_description)
             })
+
+        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                intent.getStringExtra(EXTRA_IDENTITY)?.let(::removed)
+            }
+        }, IntentFilter(ACTION_DISMISSED).apply { addDataScheme(SCHEME) }, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         model.identities().observeForever { list -> watch(list) }
         tunnelUp.asLiveData().observeForever { perform(tracker.setTunnelUp(it)) }
@@ -94,9 +105,17 @@ class SignInNotifier(
 
     private fun perform(actions: List<SignInAction>) {
         for (action in actions) when (action) {
-            is SignInAction.Cancel -> notifications.cancel(action.id, NOTIFICATION_ID)
+            is SignInAction.Cancel -> {
+                notifications.cancel(action.id, NOTIFICATION_ID)
+                removed(action.id)
+            }
             is SignInAction.Post -> post(action.id, action.prompt)
         }
+    }
+
+    /** The notification for [id] is gone. Android keeps a summary whose group is empty: it goes with the last one. */
+    private fun removed(id: String) {
+        if (shown.remove(id) && shown.isEmpty()) notifications.cancel(NOTIFICATION_ID)
     }
 
     @SuppressLint("MissingPermission") // checked with areNotificationsEnabled()
@@ -113,10 +132,13 @@ class SignInNotifier(
             SignInPrompt.TOTP_CODE -> R.string.sign_in_totp_code
             SignInPrompt.TOTP_SETUP -> R.string.sign_in_totp_setup
         })
+        // again each time: swiping the last notification away takes the summary with it
+        postSummary()
+        // the data keeps each identity's PendingIntents apart: extras and request codes do not
+        val data = Uri.fromParts(SCHEME, id, null)
         val open = PendingIntent.getActivity(context, id.hashCode(),
             Intent(context, ZitiMobileEdgeActivity::class.java)
-                // the data keeps each identity's PendingIntent apart: extras and request codes do not
-                .setData(Uri.fromParts("ziti-identity", id, null))
+                .setData(data)
                 .putExtra(EXTRA_IDENTITY, id)
                 .putExtra(EXTRA_TOKEN, token)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -128,8 +150,30 @@ class SignInNotifier(
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(open)
+                .setDeleteIntent(PendingIntent.getBroadcast(context, id.hashCode(),
+                    Intent(ACTION_DISMISSED).setPackage(context.packageName).setData(data).putExtra(EXTRA_IDENTITY, id),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setOnlyAlertOnce(true)
+                .setGroup(GROUP)
                 .setAutoCancel(false)
+                .build())
+        shown += id
+    }
+
+    /**
+     * The summary of our own group. Without it Android bundles these notifications with the VPN's, and a tap on that
+     * bundle opens the app's main screen. It has [NOTIFICATION_ID] and no tag: an identity's notification always has one.
+     */
+    @SuppressLint("MissingPermission") // checked with areNotificationsEnabled() by post()
+    private fun postSummary() {
+        notifications.notify(NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.z)
+                .setGroup(GROUP)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setContentIntent(PendingIntent.getActivity(context, 0,
+                    Intent(context, ZitiMobileEdgeActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .build())
     }
 
@@ -137,6 +181,10 @@ class SignInNotifier(
         const val CHANNEL_ID = "sign-in-required"
         /** the VPN service's foreground notification is 1 */
         const val NOTIFICATION_ID = 2
+        private const val GROUP = "sign-in-required"
+        private const val SCHEME = "ziti-identity"
+        /** the user swiped a notification away */
+        private const val ACTION_DISMISSED = "org.openziti.mobile.action.SIGN_IN_DISMISSED"
         const val EXTRA_IDENTITY = "org.openziti.mobile.extra.SIGN_IN_IDENTITY"
         private const val EXTRA_TOKEN = "org.openziti.mobile.extra.SIGN_IN_TOKEN"
         /** time in the background before notifying: enough to sign in through a browser or read an authenticator app */
