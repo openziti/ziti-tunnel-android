@@ -4,12 +4,14 @@
 
 package org.openziti.mobile
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.auth.AuthTabIntent
@@ -93,6 +95,13 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
 
     private val authLauncher = AuthTabIntent.registerActivityResultLauncher(this, this::onAuthResult)
 
+    // a token opened from another app skips the main screen, which asks for this at launch;
+    // enroll whatever the answer is, the controller may not be on the local network
+    private val localNetworkPermission = registerForActivityResult(RequestPermission()) {
+        Timber.tag(TAG).i("local network permission granted[$it]")
+        intent.data?.let(::enroll)
+    }
+
     // set when the login page has closed, whether the login completed or the user dismissed it
     private val authTabClosed = MutableStateFlow(false)
 
@@ -103,7 +112,11 @@ class ZitiEnrollmentActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         intent.data?.let {
-            enroll(it)
+            if (!needsLocalNetworkPermission()) {
+                enroll(it)
+            } else if (savedInstanceState == null) {
+                localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
         }
 
         supportActionBar?.let { bar ->

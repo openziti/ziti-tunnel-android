@@ -24,7 +24,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
@@ -72,8 +72,8 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
 
     lateinit var prefs: SharedPreferences
 
-    private val notificationPermission = registerForActivityResult(RequestPermission()) {
-        Log.i("notification permission granted[$it]")
+    private val launchPermissions = registerForActivityResult(RequestMultiplePermissions()) {
+        Log.i("permissions granted$it")
     }
     var isMenuOpen = false
 
@@ -300,11 +300,15 @@ class ZitiMobileEdgeActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                // Android stops showing the dialog by itself once it was refused twice
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val missing = buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (needsLocalNetworkPermission()) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
             }
+            // Android stops showing a dialog by itself once it was refused twice
+            if (missing.isNotEmpty()) launchPermissions.launch(missing.toTypedArray())
             openSignIn(intent)
         }
     }
